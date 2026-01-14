@@ -3,6 +3,7 @@ pub mod shaders;
 
 use bytemuck::{Pod, Zeroable};
 pub use context::GpuContext;
+pub use shaders::ShaderVariant;
 
 /// GPU Affine Point (x, y coordinates in 32-bit limbs)
 #[repr(C)]

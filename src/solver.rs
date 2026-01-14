@@ -177,6 +177,8 @@ impl KangarooSolver {
         let pipeline_clone = KangarooPipeline {
             pipeline: pipeline.pipeline.clone(),
             bind_group_layout: pipeline.bind_group_layout.clone(),
+            workgroup_size: pipeline.workgroup_size,
+            shader_variant: pipeline.shader_variant,
         };
 
         Ok(Self {
@@ -410,10 +412,7 @@ impl KangarooSolver {
             tx.send(result).unwrap();
         });
 
-        self.ctx
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
+        self.ctx.device.poll(wgpu::Maintain::Wait);
         rx.recv()??;
 
         let data = slice.get_mapped_range();
@@ -434,10 +433,7 @@ impl KangarooSolver {
             tx.send(result).unwrap();
         });
 
-        self.ctx
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
+        self.ctx.device.poll(wgpu::Maintain::Wait);
         rx.recv()??;
 
         let data = slice.get_mapped_range();
@@ -549,10 +545,7 @@ impl KangarooSolver {
         }
 
         self.ctx.queue.submit(Some(encoder.finish()));
-        self.ctx
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
+        self.ctx.device.poll(wgpu::Maintain::Wait);
     }
 }
 

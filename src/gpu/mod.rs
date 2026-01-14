@@ -2,10 +2,12 @@
 
 mod buffers;
 mod pipeline;
+pub mod platform;
 
 pub use crate::gpu_crypto::{GpuAffinePoint, GpuContext};
 pub use buffers::GpuBuffers;
 pub use pipeline::KangarooPipeline;
+pub use platform::{GpuArchitecture, GpuPlatform, GpuVendor, ShaderOptimizations};
 
 use bytemuck::{Pod, Zeroable};
 

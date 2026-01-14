@@ -4,22 +4,25 @@ use anyhow::{Context, Result};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
+use crate::gpu::platform::{GpuPlatform, ShaderOptimizations};
+
 #[derive(Clone)]
 pub struct GpuContext {
     pub device: Arc<wgpu::Device>,
     pub queue: Arc<wgpu::Queue>,
     adapter_info: wgpu::AdapterInfo,
     limits: wgpu::Limits,
+    platform: GpuPlatform,
 }
 
 impl GpuContext {
     pub async fn new(device_index: u32) -> Result<Self> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
             ..Default::default()
         });
 
-        let mut adapters: Vec<_> = instance.enumerate_adapters(wgpu::Backends::all()).await;
+        let mut adapters: Vec<_> = instance.enumerate_adapters(wgpu::Backends::all());
 
         // Prefer discrete > virtual > integrated > cpu/other
         adapters.sort_by_key(|a| match a.get_info().device_type {
@@ -42,24 +45,27 @@ impl GpuContext {
         let adapter_info = adapter.get_info();
 
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("gpu-crypto"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-                // memory_hints is a newer feature (wgpu 22+), ensuring we use recent version
-                memory_hints: wgpu::MemoryHints::Performance,
-                ..Default::default()
-            })
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("gpu-crypto"),
+                    required_features: wgpu::Features::empty(),
+                    required_limits: wgpu::Limits::default(),
+                    memory_hints: wgpu::MemoryHints::Performance,
+                },
+                None, // trace_path
+            )
             .await
             .context("Failed to create GPU device")?;
 
         let limits = device.limits();
+        let platform = GpuPlatform::from_adapter_info(&adapter_info);
 
         Ok(Self {
             device: Arc::new(device),
             queue: Arc::new(queue),
             adapter_info,
             limits,
+            platform,
         })
     }
 
@@ -98,8 +104,33 @@ impl GpuContext {
     }
 
     pub fn optimal_steps_per_call(&self) -> u32 {
-        // Extremely conservative default for heavy shaders
-        16
+        // Use platform-specific optimization if available
+        self.platform.optimizations.max_steps_per_call.min(256) / 16
+    }
+
+    /// Get the GPU platform profile
+    pub fn platform(&self) -> &GpuPlatform {
+        &self.platform
+    }
+
+    /// Get platform-specific shader optimizations
+    pub fn shader_optimizations(&self) -> &ShaderOptimizations {
+        &self.platform.optimizations
+    }
+
+    /// Get optimal workgroup size for this GPU
+    pub fn optimal_workgroup_size(&self) -> u32 {
+        self.platform.optimizations.workgroup_size
+    }
+
+    /// Check if subgroup operations are supported and beneficial
+    pub fn supports_subgroup_ops(&self) -> bool {
+        self.platform.optimizations.use_subgroup_ops
+    }
+
+    /// Get the subgroup (wave/warp) size for this GPU
+    pub fn subgroup_size(&self) -> u32 {
+        self.platform.optimizations.subgroup_size
     }
 
     /// Create an uninitialized buffer of type T with count elements
@@ -158,9 +189,7 @@ impl GpuContext {
             tx.send(result).unwrap();
         });
 
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
+        self.device.poll(wgpu::Maintain::Wait);
         rx.await??;
 
         let data = slice.get_mapped_range();
